@@ -3,6 +3,7 @@
 <title>Beacon Bay quiz</title>
 <meta name="description" content="An original multiplayer quiz board game: one screen for the board, a phone for each player."><meta name="theme-color" content="#0a5662"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Beacon Bay">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="icon" href="icon-192.png" sizes="192x192"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Figtree:wght@500;700;800&display=swap">
 <style>
 :root{color-scheme:light;--sea:#0f8f97;--deep:#0a5662;--ink:#07313a;--foam:#f1fbf8;--coral:#ff6a52;--sun:#ffd23f}
@@ -111,7 +112,7 @@ input[type=range]{width:100%;height:48px;accent-color:var(--sun)}
 <div id="toast" role="status" hidden></div>
 <script src="qrcode.js"></script>
 <script src="peerjs.min.js"></script>
-<script src="questions.js"></script>
+<script src="questions.js?v=2"></script>
 <script>{
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
 const mem={},store={get(k){try{return localStorage.getItem('bb-'+k)??mem[k]}catch{return mem[k]}},set(k,v){mem[k]=v;try{localStorage.setItem('bb-'+k,v)}catch{}}};
@@ -151,10 +152,14 @@ let S=null,role=null,timer=0,view='home';
 const cur=()=>S.players[S.turn],by=id=>S.players.find(p=>p.id===id),ready=p=>p.lit.length>=S.goal;
 function newGame(){const L='BCDFGHJKLMNPRSTVWXZ',code=Array.from({length:4},()=>L[rnd(L.length)]).join('');
  return{v:1,code,phase:'lobby',goal:3,secs:30,players:[],turn:0,roll:0,qn:0,ans:{}}}
+/* Every question played goes to the back of one long queue, kept on this device. Unseen come first, then the ones seen longest ago. */
 let used=new Set((store.get('used')||'').split(',').filter(Boolean));
-function draw(key,len){let free=[...Array(len).keys()].filter(i=>!used.has(key+i));if(!free.length){for(let i=0;i<len;i++)used.delete(key+i);free=[...Array(len).keys()]}const i=pickOne(free);used.add(key+i);store.set('used',[...used].join(','));return i}
+function draw(key,len){const all=[...Array(len).keys()],free=all.filter(i=>!used.has(key+i)),old=[...used].filter(k=>k.startsWith(key)&&+k.slice(key.length)<len).map(k=>+k.slice(key.length));
+ const i=free.length?pickOne(free):pickOne(old.slice(0,Math.ceil(len/4)));used.delete(key+i);used.add(key+i);store.set('used',[...used].join(','));return i}
+const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+const rawQ=q=>(q.x||(q.kind==='sound'?SOUND[q.i]:BANK[SUB[q.s][0]][q.l][q.i])).split('|');
 function ask(kind,s,l){const q={n:++S.qn,kind,secs:S.secs,l,s};S.ans={};S.res=null;
- if(kind==='sound')q.i=draw('g',SOUND.length);else{q.i=draw(SUB[s][0][0]+SUB[s][0][1]+l+'-',BANK[SUB[s][0]][l].length);q.perm=[0,1,2,3].sort(()=>Math.random()-.5)}
+ if(kind==='sound')q.i=draw('g',SOUND.length);else{q.i=draw(SUB[s][0][0]+SUB[s][0][1]+l+'-',BANK[SUB[s][0]][l].length);q.perm=shuf([0,1,2,3])}q.x=rawQ(q).join('|');
  S.q=q;S.phase='ask'}
 function land(){const p=cur(),o=SP[p.pos];
  if(o.t==='harbour'||o.t==='sub')ask('q',o.s,p.lvl);
@@ -168,7 +173,7 @@ function land(){const p=cur(),o=SP[p.pos];
   if(e==='gift'){const g=Math.min(2,rich.pearls);rich.pearls-=g;p.pearls+=g;S.note=`${rich.name} throws you ${g} pearl${g>1?'s':''}.`}
   S.phase='note'}}
 function sail(to,dir){const p=cur();let n=((to-p.pos)*dir%N+N)%N;S.move={id:p.id,from:p.pos,dir,n};p.pos=to;S.phase='sail'}
-function right(q){return q.kind==='sound'?+SOUND[q.i].split('|')[1]:q.perm.indexOf(0)}
+function right(q){return q.kind==='sound'?+rawQ(q)[1]:q.perm.indexOf(0)}
 function close(){const q=S.q,p=cur(),r=right(q),gain={},ok=[];const give=(x,n)=>{x.pearls+=n;gain[x.id]=(gain[x.id]||0)+n};let msg='';
  S.players.forEach(x=>{if(!S.ans[x.id])x.miss=(x.miss||0)+1});
  if(q.kind==='sound'){const g=S.players.filter(x=>S.ans[x.id]);const best=Math.min(...g.map(x=>Math.abs(S.ans[x.id].c-r)));g.filter(x=>Math.abs(S.ans[x.id].c-r)===best).forEach(x=>{ok.push(x.id);give(x,3)});msg=ok.length?ok.map(i=>by(i).name).join(' and ')+(ok.length>1?' are closest.':' is closest.'):'No guesses this time.'}
@@ -296,7 +301,7 @@ function sheet(){const el=$('#sheet'),q=S.q,ph=S.phase;el.hidden=!['ask','reveal
  const me=by(pid),h=role==='host',p=cur(),nx=(p.id===pid||h)?`<button data-next="1">Continue</button>`:'';
  if(ph==='note'){if(sheetK===ph+S.qn+S.turn)return;sheetK=ph+S.qn+S.turn;el.style.setProperty('--c',TC.bottle);el.innerHTML=`<div class="hd"><svg viewBox="0 0 24 24"><path fill="currentColor" d="${TI.bottle}"/></svg><span>${esc(p.name)} finds a message in a bottle</span></div><h2 class="q">${esc(S.note)}</h2><div class="row">${nx}</div>`;return}
  seenQ[q.n]??=Date.now();const el0=Date.now()-seenQ[q.n],lock=picks[q.n]!=null||S.ans[pid],rv=ph==='reveal',k=[q.n,ph,!!lock].join();
- if(k!==sheetK){const fresh=!sheetK.startsWith(q.n+',');sheetK=k;const snd=q.kind==='sound',raw=(snd?SOUND[q.i]:BANK[SUB[q.s][0]][q.l][q.i]).split('|');
+ if(k!==sheetK){const fresh=!sheetK.startsWith(q.n+',');sheetK=k;const snd=q.kind==='sound',raw=rawQ(q);
   el.style.setProperty('--c',snd?TC.sound:SUB[q.s][2]);
   const ttl=q.kind==='hands'?'All hands, fastest right answer wins':snd?'Best guess, closest wins':q.kind==='final'?`${esc(p.name)} at the Great Light, question ${rv?S.final?.n:S.final.n+1} of 3`:`${esc(p.name)}'s question`;
   const fmt=v=>snd&&raw[4]?(+v).toLocaleString('en-GB')+' '+raw[4]:v,wait=me&&q.kind==='hands'?(me.lvl-q.l)*3000-el0:0;
@@ -308,12 +313,12 @@ function sheet(){const el=$('#sheet'),q=S.q,ph=S.phase;el.hidden=!['ask','reveal
   el.innerHTML=o;if(fresh)el.scrollTop=0;
   if(wait>0&&!lock&&!rv)setTimeout(()=>{if(S?.phase==='ask'&&S.q.n===q.n&&picks[q.n]==null)el.querySelectorAll('.ans button').forEach(b=>b.disabled=false)},wait);
   const g=$('#gs');if(g)g.oninput=()=>$('#gv').textContent=fmt(g.value)}
- $('#who').innerHTML=S.players.map(x=>{const a=S.ans[x.id],g=S.res?.gain[x.id];return`<span class="${a||rv||(x.id===pid&&lock)?'':'wait'}">${boat(x.b)}${rv?`${esc(x.name)}${q.kind==='sound'&&a?': '+a.c.toLocaleString('en-GB',{useGrouping:!!SOUND[q.i].split('|')[4]}):''}${g?` +${g}<i class="pearl"></i>`:''}`:esc(x.name)+(a||(x.id===pid&&lock)?', locked in':'')}</span>`}).join('')}
+ $('#who').innerHTML=S.players.map(x=>{const a=S.ans[x.id],g=S.res?.gain[x.id];return`<span class="${a||rv||(x.id===pid&&lock)?'':'wait'}">${boat(x.b)}${rv?`${esc(x.name)}${q.kind==='sound'&&a?': '+a.c.toLocaleString('en-GB',{useGrouping:!!rawQ(q)[4]}):''}${g?` +${g}<i class="pearl"></i>`:''}`:esc(x.name)+(a||(x.id===pid&&lock)?', locked in':'')}</span>`}).join('')}
 function lockIn(c){const n=S.q.n;if(picks[n]!=null||S.phase!=='ask')return;picks[n]=c;const t=Date.now()-seenQ[n];sheet();send('ans',{n,c},t).then(ok=>{if(!ok&&S?.q?.n===n){delete picks[n];sheet()}})}
 $('#sheet').onclick=e=>{const b=e.target.closest('button');if(!b)return;audio();const D=b.dataset;
  if(D.c!=null)lockIn(+D.c);if(D.guess)lockIn(+$('#gs').value);if(D.dg){const g=$('#gs');D.dg>0?g.stepUp():g.stepDown();g.oninput()}
  if(D.next){b.disabled=true;send('next',S.qn+S.phase)}
- if(D.say){const q=S.q,r=(q.kind==='sound'?SOUND[q.i]:BANK[SUB[q.s][0]][q.l][q.i]).split('|');speak(r[0]+(q.kind==='sound'?'':' '+q.perm.map(i=>r[1+i]).join(', or ')+'?'))}};
+ if(D.say){const q=S.q,r=rawQ(q);speak(r[0]+(q.kind==='sound'?'':' '+q.perm.map(i=>r[1+i]).join(', or ')+'?'))}};
 function over(){const o=$('#over'),w=S.phase==='over'&&by(S.win);o.hidden=!w;if(!w)return;
  o.innerHTML=`${boat(w.b,'bt')}<h2>${esc(w.name)} lights the bay!</h2><p>${S.players.map(p=>`${esc(p.name)}: ${p.lit.length} beacon${p.lit.length===1?'':'s'}, ${p.pearls} pearl${p.pearls===1?'':'s'}`).join('<br>')}</p>${role==='host'?'<button class="go" id="again">Play again, same crew</button>':'<p>The host can start another game.</p>'}`;
  if(role==='host')$('#again').onclick=()=>{S.players.forEach(p=>Object.assign(p,{pos:[2,14,6,18][p.b],pearls:1,lit:[],miss:0}));Object.assign(S,{phase:'lobby',turn:0,roll:0,q:null,ans:{},res:null,final:null,win:null,move:null,again:false});commit()}}
